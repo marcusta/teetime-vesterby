@@ -1,0 +1,4 @@
+{
+  "serviceName": "teetime-vesterby",
+  "healthCheck": "curl -fsS http://localhost:3402/health"
+}

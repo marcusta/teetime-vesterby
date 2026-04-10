@@ -1,0 +1,89 @@
+{
+  "course": {
+    "name": "TBD",
+    "cr": 69.8,
+    "slope": 121,
+    "par": 71
+  },
+  "holes": [
+    { "par": 5, "si": 10 },
+    { "par": 4, "si": 4 },
+    { "par": 4, "si": 14 },
+    { "par": 4, "si": 6 },
+    { "par": 3, "si": 16 },
+    { "par": 4, "si": 18 },
+    { "par": 4, "si": 8 },
+    { "par": 3, "si": 2 },
+    { "par": 4, "si": 12 },
+    { "par": 5, "si": 3 },
+    { "par": 3, "si": 9 },
+    { "par": 5, "si": 13 },
+    { "par": 4, "si": 15 },
+    { "par": 4, "si": 1 },
+    { "par": 3, "si": 7 },
+    { "par": 4, "si": 17 },
+    { "par": 3, "si": 5 },
+    { "par": 5, "si": 11 }
+  ],
+  "players": {
+    "marten":  { "name": "Mårten",  "team": "blue", "hcpIndex": 5.3 },
+    "hans":    { "name": "Hans",    "team": "blue", "hcpIndex": 23.0 },
+    "johan":   { "name": "Johan",   "team": "blue", "hcpIndex": -0.4 },
+    "goran":   { "name": "Göran",   "team": "blue", "hcpIndex": 6.0 },
+    "charlie": { "name": "Charlie", "team": "blue", "hcpIndex": 11.5 },
+    "sven":    { "name": "Sven",    "team": "blue", "hcpIndex": 9.2 },
+    "hampus":  { "name": "Hampus",  "team": "blue", "hcpIndex": 9.7 },
+    "jigge":   { "name": "Jigge",   "team": "red",  "hcpIndex": 4.9 },
+    "jonny":   { "name": "Jonny",   "team": "red",  "hcpIndex": 14.2 },
+    "tomas":   { "name": "Tomas",   "team": "red",  "hcpIndex": 4.6 },
+    "ove":     { "name": "Ove",     "team": "red",  "hcpIndex": 20.0 },
+    "krister": { "name": "Krister", "team": "red",  "hcpIndex": 21.5 },
+    "hakan":   { "name": "Håkan",   "team": "red",  "hcpIndex": 8.3 },
+    "marcus":  { "name": "Marcus",  "team": "red",  "hcpIndex": 1.2 }
+  },
+  "startingScore": { "blue": 3.5, "red": 4.5 },
+  "rounds": [
+    {
+      "id": "sat-bestball",
+      "name": "Saturday — Bästboll (holes 1–9)",
+      "length": 9,
+      "range": [0, 8],
+      "pointsPerMatch": 1,
+      "matches": [
+        { "format": "bestball", "a": ["marten", "hans"],   "b": ["jigge", "jonny"] },
+        { "format": "bestball", "a": ["johan", "hampus"],  "b": ["tomas", "ove"] },
+        { "format": "bestball", "a": ["goran", "charlie"], "b": ["krister", "hakan"] },
+        { "format": "singles",  "a": ["sven"],             "b": ["marcus"] }
+      ]
+    },
+    {
+      "id": "sat-foursome",
+      "name": "Saturday — Double Foursome (holes 10–18)",
+      "length": 9,
+      "range": [9, 17],
+      "pointsPerMatch": 1,
+      "matches": [
+        { "format": "foursome", "a": ["marten", "hampus"], "b": ["jigge", "tomas"] },
+        { "format": "foursome", "a": ["hans", "johan"],    "b": ["jonny", "ove"] },
+        { "format": "foursome", "a": ["goran", "sven"],    "b": ["hakan", "marcus"] },
+        { "format": "singles",  "a": ["charlie"],          "b": ["krister"] }
+      ]
+    },
+    {
+      "id": "sun-front",
+      "name": "Sunday — Singles (holes 1–9)",
+      "length": 9,
+      "range": [0, 8],
+      "pointsPerMatch": 1,
+      "matches": []
+    },
+    {
+      "id": "sun-back",
+      "name": "Sunday — Singles (holes 10–18, 2pt each)",
+      "length": 9,
+      "range": [9, 17],
+      "pointsPerMatch": 2,
+      "matches": []
+    }
+  ]
+}
