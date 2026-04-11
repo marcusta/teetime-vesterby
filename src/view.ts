@@ -69,36 +69,75 @@ interface Totals {
   red: number;
 }
 
-function computeTotals(state: StoredState): Totals {
-  const totals: Totals = { blue: startingScore.blue, red: startingScore.red };
+interface ScoreboardTotals {
+  actual: Totals;
+  projected: Totals;
+}
+
+// Project an in-progress match as if it were closed right now: current
+// leader takes the full points, an AS match is halved. Untouched matches
+// contribute nothing.
+function projectedMatchPoints(
+  m: Match,
+  ms: MatchState,
+  pointsPerMatch: number
+): { blue: number; red: number } {
+  if (ms.finished) return matchTeamPoints(m, ms);
+  if (ms.played === 0) return { blue: 0, red: 0 };
+  const aTeam = sideTeam(m.a);
+  const bTeam = sideTeam(m.b);
+  const out = { blue: 0, red: 0 };
+  if (ms.diff > 0) out[aTeam] += pointsPerMatch;
+  else if (ms.diff < 0) out[bTeam] += pointsPerMatch;
+  else {
+    out[aTeam] += pointsPerMatch / 2;
+    out[bTeam] += pointsPerMatch / 2;
+  }
+  return out;
+}
+
+function computeTotals(state: StoredState): ScoreboardTotals {
+  const actual: Totals = { blue: startingScore.blue, red: startingScore.red };
+  const projected: Totals = { blue: startingScore.blue, red: startingScore.red };
   for (const round of rounds) {
     for (let i = 0; i < round.matches.length; i++) {
       const id = matchId(round.id, i);
       const holesArr = state.matches[id]?.holes ?? [];
       const ms = computeMatchState(holesArr, round.length, round.pointsPerMatch);
-      const pts = matchTeamPoints(round.matches[i], ms);
-      totals.blue += pts.blue;
-      totals.red += pts.red;
+      const m = round.matches[i];
+      const pts = matchTeamPoints(m, ms);
+      actual.blue += pts.blue;
+      actual.red += pts.red;
+      const proj = projectedMatchPoints(m, ms, round.pointsPerMatch);
+      projected.blue += proj.blue;
+      projected.red += proj.red;
     }
   }
-  return totals;
+  return { actual, projected };
 }
 
 // ── Shared pieces ────────────────────────────────────────────────────────
 
 function renderScoreboard(state: StoredState): string {
-  const totals = computeTotals(state);
+  const { actual, projected } = computeTotals(state);
   const leading =
-    totals.blue > totals.red ? 'blue' : totals.red > totals.blue ? 'red' : 'tie';
+    actual.blue > actual.red ? 'blue' : actual.red > actual.blue ? 'red' : 'tie';
+  const showProj = projected.blue !== actual.blue || projected.red !== actual.red;
+  const blueProj = showProj
+    ? `<span class="proj">(${fmtNum(projected.blue)})</span>`
+    : '';
+  const redProj = showProj
+    ? `<span class="proj">(${fmtNum(projected.red)})</span>`
+    : '';
   return `
     <a class="scoreboard ${leading}" href="${href('/')}">
       <div class="team blue">
         <span class="label">Blue</span>
-        <span class="score">${fmtNum(totals.blue)}</span>
+        <span class="score">${fmtNum(actual.blue)}${blueProj}</span>
       </div>
       <div class="dash">—</div>
       <div class="team red">
-        <span class="score">${fmtNum(totals.red)}</span>
+        <span class="score">${redProj}${fmtNum(actual.red)}</span>
         <span class="label">Red</span>
       </div>
     </a>`;
@@ -202,6 +241,66 @@ function renderShotChips(round: Round, m: Match): string {
   return `<div class="chips">${rows
     .map(r => `<span class="chip ${r.team}">${esc(r.label)} <b>${r.shots}</b></span>`)
     .join('')}</div>`;
+}
+
+// ── Match page: player info ──────────────────────────────────────────────
+
+interface PlayerInfoRow {
+  name: string;
+  team: Team;
+  hi: number;
+  ch: number;
+  ph: number | null;
+}
+
+function playerInfoRows(round: Round, m: Match): PlayerInfoRow[] {
+  // CH should be the standard 18-hole course handicap (lookup() gives this).
+  // PH is the actually-applied playing handicap for this match — only
+  // bestball reduces (round-aware CH × 0.9), pulled from allocate().
+  const alloc = allocate(round, m);
+  const phById = new Map<string, number>();
+  if (alloc.format === 'bestball') {
+    for (const p of alloc.players) phById.set(p.player.id, p.ph);
+  }
+  return [...m.a, ...m.b].map(id => {
+    const pl = lookup(id);
+    return {
+      name: pl.name,
+      team: pl.team,
+      hi: pl.hcpIndex,
+      ch: pl.ch,
+      ph: phById.get(id) ?? null,
+    };
+  });
+}
+
+function renderPlayerInfo(round: Round, m: Match): string {
+  const rows = playerInfoRows(round, m);
+  const showPh = rows.some(r => r.ph !== null);
+  const head = `
+    <tr>
+      <th class="pi-name">Player</th>
+      <th>HI</th>
+      <th>CH</th>
+      ${showPh ? '<th>PH</th>' : ''}
+    </tr>`;
+  const body = rows
+    .map(r => `
+      <tr class="${r.team}">
+        <th class="pi-name">${esc(r.name)}</th>
+        <td>${fmtHi(r.hi)}</td>
+        <td>${fmtCh(r.ch)}</td>
+        ${showPh ? `<td>${r.ph === null ? '—' : fmtCh(r.ph)}</td>` : ''}
+      </tr>`)
+    .join('');
+  return `
+    <section class="block">
+      <h3>Player info</h3>
+      <table class="players">
+        <thead>${head}</thead>
+        <tbody>${body}</tbody>
+      </table>
+    </section>`;
 }
 
 // ── Match page: hole-by-hole stroke scorecard ────────────────────────────
@@ -360,6 +459,7 @@ export function renderMatchPage(state: StoredState, id: string): string | null {
         <span class="round-name">${esc(round.name)}</span>
       </div>
     </section>
+    ${renderPlayerInfo(round, m)}
     <section class="block">
       ${renderShotChips(round, m)}
       ${renderStrokeScorecard(round, m)}
@@ -456,7 +556,8 @@ a { color: inherit; text-decoration: none; }
 .scoreboard .team.blue { justify-content: flex-start; color: var(--blue); }
 .scoreboard .team.red  { justify-content: flex-end;   color: var(--red); }
 .scoreboard .label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }
-.scoreboard .score { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.scoreboard .score { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; display: inline-flex; align-items: baseline; gap: 5px; }
+.scoreboard .score .proj { font-size: 19px; font-weight: 700; color: var(--muted); }
 .scoreboard .dash { color: var(--muted); font-weight: 600; }
 h2 {
   font-size: 13px;
@@ -616,6 +717,35 @@ a.match-card:hover, a.match-card:focus { border-color: var(--muted); }
 .chip.blue { background: var(--blue-soft); color: var(--blue); }
 .chip.red  { background: var(--red-soft);  color: var(--red); }
 .chip b { font-weight: 800; }
+
+/* ── Player info table (match page) ── */
+table.players {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+table.players th, table.players td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  font-weight: 600;
+}
+table.players thead th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+table.players th.pi-name {
+  text-align: left;
+  width: 100%;
+}
+table.players tbody tr.blue th.pi-name { color: var(--blue); }
+table.players tbody tr.red  th.pi-name { color: var(--red); }
+table.players tbody tr:last-child th,
+table.players tbody tr:last-child td { border-bottom: none; }
 
 /* ── Stroke scorecard (match page) ── */
 .stroke-card { margin-top: 4px; }
