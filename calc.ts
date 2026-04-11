@@ -2,7 +2,7 @@ import data from './data.json' with { type: 'json' };
 
 // ── Types ────────────────────────────────────────────────────────────────
 
-export type Format = 'bestball' | 'foursome' | 'singles';
+export type Format = 'bestball' | 'foursome' | 'singles' | 'scramble';
 export type Team = 'red' | 'blue';
 
 export interface Player {
@@ -32,6 +32,14 @@ export interface Match {
   format: Format;
   a: string[];
   b: string[];
+  // Optional per-match hole range override. Used by scramble rounds where
+  // each match plays a distinct 3-hole segment within a single round.
+  range?: [number, number];
+}
+
+export interface ScrambleScores {
+  blue: (number | null)[];
+  red: (number | null)[];
 }
 
 export interface Round {
@@ -283,10 +291,40 @@ export function sideTeam(ids: string[]): Team {
   return lookup(ids[0]).team;
 }
 
+// Resolve which team plays the 'a' or 'b' side of a match. Player matches
+// derive from the first listed player; scramble matches have no players,
+// so the convention is a = blue, b = red.
+export function matchSideTeam(m: Match, side: 'a' | 'b'): Team {
+  const ids = side === 'a' ? m.a : m.b;
+  if (ids.length > 0) return lookup(ids[0]).team;
+  return side === 'a' ? 'blue' : 'red';
+}
+
+// Effective hole range for a single match (per-match override or round default).
+export function matchRange(round: Round, m: Match): [number, number] {
+  return m.range ?? round.range;
+}
+
+// Derive per-hole match-play results from scramble gross scores. Holes
+// where one team's score is missing are unresolved (null) and don't
+// contribute to the match state.
+export function scrambleHoleResults(s: ScrambleScores, length: number): HoleResult[] {
+  const out: HoleResult[] = [];
+  for (let i = 0; i < length; i++) {
+    const b = s.blue[i] ?? null;
+    const r = s.red[i] ?? null;
+    if (b === null || r === null) { out.push(null); continue; }
+    if (b < r) out.push('a');
+    else if (r < b) out.push('b');
+    else out.push('h');
+  }
+  return out;
+}
+
 // Map an in-progress or finished match state onto team points for this match.
 export function matchTeamPoints(m: Match, ms: MatchState): { blue: number; red: number } {
-  const aTeam = sideTeam(m.a);
-  const bTeam = sideTeam(m.b);
+  const aTeam = matchSideTeam(m, 'a');
+  const bTeam = matchSideTeam(m, 'b');
   const out = { blue: 0, red: 0 };
   out[aTeam] += ms.points.a;
   out[bTeam] += ms.points.b;

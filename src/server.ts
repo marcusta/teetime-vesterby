@@ -1,5 +1,5 @@
-import { loadState, getState, setHole, saveState } from './state.ts';
-import { renderLandingPage, renderMatchPage, setBasePath } from './view.ts';
+import { loadState, getState, setHole, setScrambleScores, saveState } from './state.ts';
+import { renderLandingPage, renderMatchPage, setBasePath, computeTotals } from './view.ts';
 import { findMatchById, type HoleResult } from '../calc.ts';
 
 loadState();
@@ -90,8 +90,54 @@ const server = Bun.serve({
       return redirect(`${basePath}/match/${encodeURIComponent(id)}`);
     }
 
+    // POST /match/:id/scramble/:h — body: blue=<n|""> red=<n|"">
+    const mScramble = pathname.match(/^\/match\/([^/]+)\/scramble\/(\d+)$/);
+    if (mScramble && req.method === 'POST') {
+      const id = decodeURIComponent(mScramble[1]);
+      const holeIdx = Number(mScramble[2]);
+      const found = findMatchById(id);
+      if (!found || found.match.format !== 'scramble') {
+        return text('not a scramble match', 404);
+      }
+      const parseShots = (v: FormDataEntryValue | null): number | null | undefined => {
+        if (v === null) return null;
+        const s = String(v).trim();
+        if (s === '') return null;
+        const n = Number(s);
+        if (Number.isFinite(n) && Number.isInteger(n) && n >= 1 && n <= 30) return n;
+        return undefined;
+      };
+      let blue: number | null | undefined;
+      let red: number | null | undefined;
+      try {
+        const form = await req.formData();
+        blue = parseShots(form.get('blue'));
+        red  = parseShots(form.get('red'));
+      } catch {
+        return text('invalid scramble entry', 400);
+      }
+      if (blue === undefined || red === undefined) return text('invalid shots', 400);
+      try {
+        setScrambleScores(id, holeIdx, blue, red);
+      } catch (e) {
+        return text(String(e instanceof Error ? e.message : e), 400);
+      }
+      await saveState();
+      if ((req.headers.get('accept') ?? '').includes('application/json')) {
+        const s = getState();
+        const totals = computeTotals(s);
+        const holeResult = s.matches[id]?.holes[holeIdx] ?? null;
+        return json({ holeResult, version: s.version, ...totals });
+      }
+      return redirect(`${basePath}/match/${encodeURIComponent(id)}`);
+    }
+
     if (req.method === 'GET' && pathname === '/api/state') {
       return json(getState());
+    }
+
+    if (req.method === 'GET' && pathname === '/api/version') {
+      return json({ version: getState().version });
     }
 
     return text('not found', 404);

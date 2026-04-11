@@ -1,30 +1,52 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
-import { rounds, type HoleResult } from '../calc.ts';
+import { rounds, scrambleHoleResults, type HoleResult, type ScrambleScores } from '../calc.ts';
 
 // Persistent state lives at data/state.json next to the project root.
 const STATE_DIR = 'data';
 const STATE_PATH = 'data/state.json';
 const STATE_TMP = 'data/state.json.tmp';
 
+export interface MatchEntry {
+  holes: HoleResult[];
+  scramble?: ScrambleScores;
+}
+
 export interface StoredState {
-  matches: Record<string, { holes: HoleResult[] }>;
+  matches: Record<string, MatchEntry>;
   version: number;
 }
 
+function sanitizeShots(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v) && v >= 1 && v <= 30
+    ? v
+    : null;
+}
+
 // Guarantees every match in data.json has an entry, with an array sized to
-// its round's length. Missing fields are backfilled without clobbering
-// existing data.
+// its round's length. Scramble matches additionally carry per-team gross
+// score arrays; their derived holes are recomputed from those scores.
 function hydrate(partial: Partial<StoredState> | null): StoredState {
   const matches: StoredState['matches'] = {};
   for (const round of rounds) {
     for (let i = 0; i < round.matches.length; i++) {
+      const m = round.matches[i];
       const id = `${round.id}-${i}`;
-      const existing = partial?.matches?.[id]?.holes;
-      const holes: HoleResult[] = Array.from({ length: round.length }, (_, k) => {
-        const v = existing?.[k];
-        return v === 'a' || v === 'b' || v === 'h' ? v : null;
-      });
-      matches[id] = { holes };
+      const existing = partial?.matches?.[id];
+      const len = round.length;
+      if (m.format === 'scramble') {
+        const s = (existing as { scramble?: Partial<ScrambleScores> } | undefined)?.scramble;
+        const blue = Array.from({ length: len }, (_, k) => sanitizeShots(s?.blue?.[k]));
+        const red  = Array.from({ length: len }, (_, k) => sanitizeShots(s?.red?.[k]));
+        const scramble: ScrambleScores = { blue, red };
+        matches[id] = { holes: scrambleHoleResults(scramble, len), scramble };
+      } else {
+        const existingHoles = existing?.holes;
+        const holes: HoleResult[] = Array.from({ length: len }, (_, k) => {
+          const v = existingHoles?.[k];
+          return v === 'a' || v === 'b' || v === 'h' ? v : null;
+        });
+        matches[id] = { holes };
+      }
     }
   }
   return { matches, version: partial?.version ?? 0 };
@@ -71,10 +93,30 @@ export function setHole(
 ): StoredState {
   const entry = state.matches[id];
   if (!entry) throw new Error(`Unknown match: ${id}`);
+  if (entry.scramble) throw new Error(`Cannot set hole result on scramble match: ${id}`);
   if (holeIdx < 0 || holeIdx >= entry.holes.length) {
     throw new Error(`Hole index out of range: ${holeIdx}`);
   }
   entry.holes[holeIdx] = winner;
+  state.version += 1;
+  return state;
+}
+
+export function setScrambleScores(
+  id: string,
+  holeIdx: number,
+  blue: number | null,
+  red: number | null
+): StoredState {
+  const entry = state.matches[id];
+  if (!entry?.scramble) throw new Error(`Not a scramble match: ${id}`);
+  const len = entry.holes.length;
+  if (holeIdx < 0 || holeIdx >= len) {
+    throw new Error(`Hole index out of range: ${holeIdx}`);
+  }
+  entry.scramble.blue[holeIdx] = blue;
+  entry.scramble.red[holeIdx] = red;
+  entry.holes = scrambleHoleResults(entry.scramble, len);
   state.version += 1;
   return state;
 }

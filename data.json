@@ -44,6 +44,18 @@
   "startingScore": { "blue": 3.5, "red": 4.5 },
   "rounds": [
     {
+      "id": "sat-scramble",
+      "name": "Saturday — Scramble (holes 10–18)",
+      "length": 3,
+      "range": [9, 17],
+      "pointsPerMatch": 1,
+      "matches": [
+        { "format": "scramble", "a": [], "b": [], "range": [9, 11] },
+        { "format": "scramble", "a": [], "b": [], "range": [12, 14] },
+        { "format": "scramble", "a": [], "b": [], "range": [15, 17] }
+      ]
+    },
+    {
       "id": "sat-bestball",
       "name": "Saturday — Bästboll (holes 1–9)",
       "length": 9,

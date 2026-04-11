@@ -8,7 +8,8 @@ import {
   allocateStrokes,
   computeMatchState,
   matchTeamPoints,
-  sideTeam,
+  matchSideTeam,
+  matchRange,
   matchId,
   findMatchById,
   type Match,
@@ -46,7 +47,11 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, c => escMap[c]!);
 }
 
-function teamLabel(ids: string[]): string {
+function teamLabel(m: Match, side: 'a' | 'b'): string {
+  const ids = side === 'a' ? m.a : m.b;
+  if (ids.length === 0) {
+    return matchSideTeam(m, side) === 'blue' ? 'Blue' : 'Red';
+  }
   return ids.map(id => lookup(id).name).join(' & ');
 }
 
@@ -84,8 +89,8 @@ function projectedMatchPoints(
 ): { blue: number; red: number } {
   if (ms.finished) return matchTeamPoints(m, ms);
   if (ms.played === 0) return { blue: 0, red: 0 };
-  const aTeam = sideTeam(m.a);
-  const bTeam = sideTeam(m.b);
+  const aTeam = matchSideTeam(m, 'a');
+  const bTeam = matchSideTeam(m, 'b');
   const out = { blue: 0, red: 0 };
   if (ms.diff > 0) out[aTeam] += pointsPerMatch;
   else if (ms.diff < 0) out[bTeam] += pointsPerMatch;
@@ -96,7 +101,7 @@ function projectedMatchPoints(
   return out;
 }
 
-function computeTotals(state: StoredState): ScoreboardTotals {
+export function computeTotals(state: StoredState): ScoreboardTotals {
   const actual: Totals = { blue: startingScore.blue, red: startingScore.red };
   const projected: Totals = { blue: startingScore.blue, red: startingScore.red };
   for (const round of rounds) {
@@ -130,7 +135,7 @@ function renderScoreboard(state: StoredState): string {
     ? `<span class="proj">(${fmtNum(projected.red)})</span>`
     : '';
   return `
-    <a class="scoreboard ${leading}" href="${href('/')}">
+    <a class="scoreboard ${leading}" data-live="scoreboard" href="${href('/')}">
       <div class="team blue">
         <span class="label">Blue</span>
         <span class="score">${fmtNum(actual.blue)}${blueProj}</span>
@@ -148,8 +153,8 @@ function statusBadge(ms: MatchState, m: Match): string {
     return `<span class="status pending">Not started</span>`;
   }
   let klass: string = 'neutral';
-  if (ms.diff > 0) klass = sideTeam(m.a);
-  else if (ms.diff < 0) klass = sideTeam(m.b);
+  if (ms.diff > 0) klass = matchSideTeam(m, 'a');
+  else if (ms.diff < 0) klass = matchSideTeam(m, 'b');
   const tag = ms.finished ? 'final' : 'live';
   return `<span class="status ${klass} ${tag}">${esc(ms.status)}</span>`;
 }
@@ -160,10 +165,10 @@ function renderCompactCard(round: Round, m: Match, idx: number, state: StoredSta
   const id = matchId(round.id, idx);
   const entry = state.matches[id];
   const ms = computeMatchState(entry?.holes ?? [], round.length, round.pointsPerMatch);
-  const aTeam = sideTeam(m.a);
-  const bTeam = sideTeam(m.b);
+  const aTeam = matchSideTeam(m, 'a');
+  const bTeam = matchSideTeam(m, 'b');
   const length = round.length;
-  const [rangeFrom] = round.range;
+  const [rangeFrom] = matchRange(round, m);
 
   const cells = Array.from({ length }, (_, i) => {
     const r: HoleResult = entry?.holes[i] ?? null;
@@ -176,13 +181,13 @@ function renderCompactCard(round: Round, m: Match, idx: number, state: StoredSta
   }).join('');
 
   return `
-    <a class="match-card" href="${href(`/match/${encodeURIComponent(id)}`)}">
+    <a class="match-card" data-live="card:${id}" href="${href(`/match/${encodeURIComponent(id)}`)}">
       <header class="match-head">
         <span class="match-num">M${idx + 1}</span>
         <div class="teams">
-          <span class="side ${aTeam}">${esc(teamLabel(m.a))}</span>
+          <span class="side ${aTeam}">${esc(teamLabel(m, 'a'))}</span>
           <span class="vs">vs</span>
-          <span class="side ${bTeam}">${esc(teamLabel(m.b))}</span>
+          <span class="side ${bTeam}">${esc(teamLabel(m, 'b'))}</span>
         </div>
         <span class="format">${m.format}</span>
         ${statusBadge(ms, m)}
@@ -390,12 +395,14 @@ function renderStrokeScorecard(round: Round, m: Match): string {
 function renderHoleEntry(
   id: string,
   round: Round,
+  m: Match,
   holeIdx: number,
   result: HoleResult,
   aTeam: Team,
   bTeam: Team
 ): string {
-  const courseHoleIdx = round.range[0] + holeIdx;
+  const [rangeFrom] = matchRange(round, m);
+  const courseHoleIdx = rangeFrom + holeIdx;
   const hole = holes[courseHoleIdx];
   const holeNum = courseHoleIdx + 1;
   const aActive = result === 'a' ? 'active' : '';
@@ -406,7 +413,7 @@ function renderHoleEntry(
   const bLabel = bTeam[0].toUpperCase() + bTeam.slice(1);
 
   return `
-    <form class="hole-row" method="post" action="${href(`/match/${encodeURIComponent(id)}/hole/${holeIdx}`)}">
+    <form class="hole-row" data-live="hole:${holeIdx}" method="post" action="${href(`/match/${encodeURIComponent(id)}/hole/${holeIdx}`)}">
       <div class="hole-meta">
         <span class="hnum">H${holeNum}</span>
         <span class="hinfo">Par ${hole?.par ?? ''} · SI ${hole?.si ?? ''}</span>
@@ -420,6 +427,47 @@ function renderHoleEntry(
     </form>`;
 }
 
+function renderScrambleHoleEntry(
+  id: string,
+  round: Round,
+  m: Match,
+  holeIdx: number,
+  blue: number | null,
+  red: number | null,
+  result: HoleResult
+): string {
+  const [rangeFrom] = matchRange(round, m);
+  const courseHoleIdx = rangeFrom + holeIdx;
+  const hole = holes[courseHoleIdx];
+  const holeNum = courseHoleIdx + 1;
+  const blueVal = blue === null ? '' : String(blue);
+  const redVal  = red  === null ? '' : String(red);
+  let badge = '<span class="hole-badge empty">—</span>';
+  if (result === 'a') badge = '<span class="hole-badge blue">Blue</span>';
+  else if (result === 'b') badge = '<span class="hole-badge red">Red</span>';
+  else if (result === 'h') badge = '<span class="hole-badge half">½</span>';
+
+  return `
+    <form class="hole-row scramble" data-live="hole:${holeIdx}" method="post" action="${href(`/match/${encodeURIComponent(id)}/scramble/${holeIdx}`)}">
+      <div class="hole-meta">
+        <span class="hnum">H${holeNum}</span>
+        <span class="hinfo">Par ${hole?.par ?? ''}</span>
+      </div>
+      <div class="scr-inputs">
+        <label class="scr-field blue">
+          <span>Blue</span>
+          <input type="number" name="blue" min="1" max="30" inputmode="numeric" value="${blueVal}">
+        </label>
+        <label class="scr-field red">
+          <span>Red</span>
+          <input type="number" name="red" min="1" max="30" inputmode="numeric" value="${redVal}">
+        </label>
+        ${badge}
+        <button type="submit" class="btn save">Save</button>
+      </div>
+    </form>`;
+}
+
 // ── Pages ────────────────────────────────────────────────────────────────
 
 export function renderLandingPage(state: StoredState): string {
@@ -427,7 +475,7 @@ export function renderLandingPage(state: StoredState): string {
     <div class="page-head">${esc(course.name)} — CR ${course.cr}, Slope ${course.slope}, Par ${course.par}</div>
     ${renderScoreboard(state)}
     <main>${rounds.map(r => renderRoundSection(r, state)).join('')}</main>`;
-  return shell('Scoreboard', body);
+  return shell('Scoreboard', body, state.version);
 }
 
 export function renderMatchPage(state: StoredState, id: string): string | null {
@@ -436,22 +484,46 @@ export function renderMatchPage(state: StoredState, id: string): string | null {
   const { round, match: m, idx } = found;
   const entry = state.matches[id];
   const ms = computeMatchState(entry?.holes ?? [], round.length, round.pointsPerMatch);
-  const aTeam = sideTeam(m.a);
-  const bTeam = sideTeam(m.b);
+  const aTeam = matchSideTeam(m, 'a');
+  const bTeam = matchSideTeam(m, 'b');
+  const isScramble = m.format === 'scramble';
 
-  const holeRows = Array.from({ length: round.length }, (_, i) =>
-    renderHoleEntry(id, round, i, entry?.holes[i] ?? null, aTeam, bTeam)
-  ).join('');
+  const holeRows = isScramble
+    ? Array.from({ length: round.length }, (_, i) =>
+        renderScrambleHoleEntry(
+          id,
+          round,
+          m,
+          i,
+          entry?.scramble?.blue[i] ?? null,
+          entry?.scramble?.red[i] ?? null,
+          entry?.holes[i] ?? null
+        )
+      ).join('')
+    : Array.from({ length: round.length }, (_, i) =>
+        renderHoleEntry(id, round, m, i, entry?.holes[i] ?? null, aTeam, bTeam)
+      ).join('');
+
+  const [matchFrom, matchTo] = matchRange(round, m);
+  const subLabel = isScramble ? ` (holes ${matchFrom + 1}–${matchTo + 1})` : '';
+
+  const playerInfoSection = isScramble ? '' : renderPlayerInfo(round, m);
+  const stratSection = isScramble
+    ? ''
+    : `<section class="block">
+         ${renderShotChips(round, m)}
+         ${renderStrokeScorecard(round, m)}
+       </section>`;
 
   const body = `
     ${renderScoreboard(state)}
     <nav class="crumbs"><a href="${href('/')}">← All matches</a></nav>
-    <section class="match-header">
-      <div class="match-num-big">M${idx + 1}</div>
+    <section class="match-header" data-live="header">
+      <div class="match-num-big">M${idx + 1}${subLabel}</div>
       <div class="teams-big">
-        <div class="side ${aTeam}">${esc(teamLabel(m.a))}</div>
+        <div class="side ${aTeam}">${esc(teamLabel(m, 'a'))}</div>
         <div class="vs">vs</div>
-        <div class="side ${bTeam}">${esc(teamLabel(m.b))}</div>
+        <div class="side ${bTeam}">${esc(teamLabel(m, 'b'))}</div>
       </div>
       <div class="meta-row">
         <span class="format">${m.format}</span>
@@ -459,21 +531,19 @@ export function renderMatchPage(state: StoredState, id: string): string | null {
         <span class="round-name">${esc(round.name)}</span>
       </div>
     </section>
-    ${renderPlayerInfo(round, m)}
-    <section class="block">
-      ${renderShotChips(round, m)}
-      ${renderStrokeScorecard(round, m)}
-    </section>
+    ${playerInfoSection}
+    ${stratSection}
     <section class="block">
       <h3>Score by hole</h3>
       <div class="holes">${holeRows}</div>
     </section>`;
-  return shell(`Match M${idx + 1}`, body);
+  return shell(`Match M${idx + 1}`, body, state.version);
 }
 
 // ── Shell ────────────────────────────────────────────────────────────────
 
-function shell(title: string, body: string): string {
+function shell(title: string, body: string, version: number): string {
+  const cfg = JSON.stringify({ basePath, version });
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -482,11 +552,121 @@ function shell(title: string, body: string): string {
 <title>${esc(title)} · Golf Trip</title>
 <style>${CSS}</style>
 </head>
-<body>
+<body data-version="${version}">
 ${body}
+<script>window.__cfg=${cfg};${LIVE_JS}</script>
 </body>
 </html>`;
 }
+
+// Client script:
+//  1) Autosaves scramble inputs on `change` via fetch+JSON, live-updates
+//     the hole badge and the sticky scoreboard from the server response.
+//  2) Polls /api/version every 10s (paused while the tab is hidden).
+//     When another client bumps the version, re-fetches the current page
+//     and swaps any element marked with data-live="<key>" whose key
+//     matches. Regions containing the focused element are skipped so
+//     in-progress typing is never disrupted. Autosave handlers re-bind
+//     on freshly swapped-in forms.
+//  Save buttons stay in the markup as a no-JS fallback.
+const LIVE_JS = `(function(){
+  if(!window.fetch)return;
+  var cfg=window.__cfg||{basePath:'',version:0};
+  var pageVersion=cfg.version|0;
+  function fmt(n){return n%1===0?String(n):n.toFixed(1);}
+  function setBadge(badge,result){
+    if(!badge)return;
+    badge.classList.remove('empty','blue','red','half');
+    if(result==='a'){badge.classList.add('blue');badge.textContent='Blue';}
+    else if(result==='b'){badge.classList.add('red');badge.textContent='Red';}
+    else if(result==='h'){badge.classList.add('half');badge.textContent='\\u00bd';}
+    else{badge.classList.add('empty');badge.textContent='\\u2014';}
+  }
+  function setScoreboard(actual,projected){
+    var board=document.querySelector('a.scoreboard');
+    if(!board)return;
+    var blueScore=board.querySelector('.team.blue .score');
+    var redScore=board.querySelector('.team.red .score');
+    if(!blueScore||!redScore)return;
+    var showProj=actual.blue!==projected.blue||actual.red!==projected.red;
+    var blueProj=showProj?'<span class="proj">('+fmt(projected.blue)+')</span>':'';
+    var redProj=showProj?'<span class="proj">('+fmt(projected.red)+')</span>':'';
+    blueScore.innerHTML=fmt(actual.blue)+blueProj;
+    redScore.innerHTML=redProj+fmt(actual.red);
+    board.classList.remove('blue','red','tie');
+    board.classList.add(actual.blue>actual.red?'blue':actual.red>actual.blue?'red':'tie');
+  }
+  function submit(form){
+    var badge=form.querySelector('.hole-badge');
+    form.classList.add('saving');
+    fetch(form.action,{method:'POST',body:new FormData(form),headers:{'Accept':'application/json'}})
+      .then(function(r){return r.ok?r.json():null;})
+      .then(function(j){
+        form.classList.remove('saving');
+        if(!j)return;
+        if(typeof j.version==='number'&&j.version>pageVersion)pageVersion=j.version;
+        setBadge(badge,j.holeResult);
+        if(j.actual&&j.projected)setScoreboard(j.actual,j.projected);
+      })
+      .catch(function(){form.classList.remove('saving');});
+  }
+  function bind(root){
+    (root||document).querySelectorAll('form.hole-row.scramble').forEach(function(form){
+      if(form.dataset.bound)return;
+      form.dataset.bound='1';
+      var save=form.querySelector('button.btn.save');
+      if(save)save.style.display='none';
+      form.querySelectorAll('input[type=number]').forEach(function(inp){
+        inp.addEventListener('change',function(){submit(form);});
+      });
+      form.addEventListener('submit',function(e){e.preventDefault();submit(form);});
+    });
+  }
+  bind();
+
+  var refreshing=false;
+  function refresh(){
+    if(refreshing||document.hidden)return;
+    refreshing=true;
+    fetch(window.location.href,{cache:'no-store',headers:{'X-Live':'1'}})
+      .then(function(r){return r.ok?r.text():null;})
+      .then(function(html){
+        if(!html)return;
+        var doc=new DOMParser().parseFromString(html,'text/html');
+        var v=doc.body.getAttribute('data-version');
+        if(v){
+          var nv=parseInt(v,10);
+          if(nv>pageVersion)pageVersion=nv;
+          document.body.setAttribute('data-version',v);
+        }
+        var freshMap={};
+        doc.querySelectorAll('[data-live]').forEach(function(el){
+          freshMap[el.getAttribute('data-live')]=el;
+        });
+        document.querySelectorAll('[data-live]').forEach(function(el){
+          var key=el.getAttribute('data-live');
+          var fresh=freshMap[key];
+          if(!fresh)return;
+          if(el.contains(document.activeElement))return;
+          el.replaceWith(fresh);
+        });
+        bind();
+      })
+      .catch(function(){})
+      .then(function(){refreshing=false;});
+  }
+  function poll(){
+    if(document.hidden)return;
+    fetch(cfg.basePath+'/api/version',{cache:'no-store'})
+      .then(function(r){return r.ok?r.json():null;})
+      .then(function(j){
+        if(j&&typeof j.version==='number'&&j.version>pageVersion)refresh();
+      })
+      .catch(function(){});
+  }
+  setInterval(poll,10000);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)poll();});
+})();`;
 
 // ── CSS ──────────────────────────────────────────────────────────────────
 
@@ -870,5 +1050,80 @@ button.btn.clear.active {
 }
 @media (max-width: 440px) {
   button.btn { min-width: 44px; padding: 0 8px; }
+}
+
+/* ── Scramble hole entry ── */
+form.hole-row.scramble {
+  grid-template-columns: minmax(80px, auto) 1fr;
+  transition: opacity 0.12s ease;
+}
+form.hole-row.scramble.saving { opacity: 0.55; }
+.scr-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.scr-field {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.scr-field.blue { color: var(--blue); }
+.scr-field.red  { color: var(--red); }
+.scr-field input {
+  width: 48px;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 700;
+  font-size: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+}
+.scr-field input::-webkit-outer-spin-button,
+.scr-field input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.scr-field.blue input:focus { outline: 2px solid var(--blue); border-color: var(--blue); }
+.scr-field.red  input:focus { outline: 2px solid var(--red);  border-color: var(--red); }
+.hole-badge {
+  min-width: 44px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 0 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.hole-badge.empty { background: var(--border); color: var(--muted); }
+.hole-badge.blue  { background: var(--blue-soft); color: var(--blue); }
+.hole-badge.red   { background: var(--red-soft);  color: var(--red); }
+.hole-badge.half  { background: var(--half-soft); color: var(--half); }
+button.btn.save {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+  min-width: 56px;
+}
+@media (max-width: 440px) {
+  .scr-field input { width: 42px; }
+  .hole-badge { min-width: 38px; padding: 0 6px; }
+  button.btn.save { min-width: 48px; }
 }
 `;
