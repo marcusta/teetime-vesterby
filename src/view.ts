@@ -216,6 +216,13 @@ interface ChipRow {
   shots: number;
 }
 
+// Actual strokes received on this round's played holes (sum of per-hole
+// allocation). For a 9-hole round with an 18-hole shots advantage, this is
+// the subset that falls on played holes by SI.
+function shotsThisRound(round: Round, shots: number): number {
+  return allocateStrokes(round, shots).reduce((a, b) => a + b, 0);
+}
+
 function chipRows(round: Round, m: Match): ChipRow[] {
   const alloc = allocate(round, m);
   switch (alloc.format) {
@@ -223,18 +230,27 @@ function chipRows(round: Round, m: Match): ChipRow[] {
       return alloc.players.map(p => ({
         label: p.player.name,
         team: p.player.team,
-        shots: p.shots,
+        shots: shotsThisRound(round, p.shots),
       }));
     case 'foursome': {
       if (alloc.receiving === null) return [];
       const side = alloc.receiving === 'a' ? alloc.a : alloc.b;
-      return [{ label: side.map(p => p.name).join(' & '), team: side[0].team, shots: alloc.diff }];
+      return [{
+        label: side.map(p => p.name).join(' & '),
+        team: side[0].team,
+        shots: shotsThisRound(round, alloc.diff),
+      }];
     }
     case 'singles': {
       if (alloc.receiving === null) return [];
       const winner = alloc.receiving === 'a' ? alloc.a : alloc.b;
-      return [{ label: winner.name, team: winner.team, shots: alloc.diff }];
+      return [{
+        label: winner.name,
+        team: winner.team,
+        shots: shotsThisRound(round, alloc.diff),
+      }];
     }
+    case 'scramble': return [];
   }
 }
 
@@ -319,36 +335,27 @@ interface StrokeRow {
 
 function strokeRowsForMatch(round: Round, m: Match): StrokeRow[] {
   const alloc = allocate(round, m);
+  const row = (label: string, team: Team, diff: number): StrokeRow => {
+    const perHole = allocateStrokes(round, diff);
+    return { label, team, perHole, shots: perHole.reduce((a, b) => a + b, 0) };
+  };
   switch (alloc.format) {
     case 'bestball':
       return alloc.players
         .filter(p => p.shots > 0)
-        .map(p => ({
-          label: p.player.name,
-          shots: p.shots,
-          team: p.player.team,
-          perHole: allocateStrokes(round, p.shots),
-        }));
+        .map(p => row(p.player.name, p.player.team, p.shots))
+        .filter(r => r.shots > 0);
     case 'foursome': {
       if (alloc.receiving === null) return [];
       const side = alloc.receiving === 'a' ? alloc.a : alloc.b;
-      return [{
-        label: side.map(p => p.name).join(' & '),
-        shots: alloc.diff,
-        team: side[0].team,
-        perHole: allocateStrokes(round, alloc.diff),
-      }];
+      return [row(side.map(p => p.name).join(' & '), side[0].team, alloc.diff)];
     }
     case 'singles': {
       if (alloc.receiving === null) return [];
       const winner = alloc.receiving === 'a' ? alloc.a : alloc.b;
-      return [{
-        label: winner.name,
-        shots: alloc.diff,
-        team: winner.team,
-        perHole: allocateStrokes(round, alloc.diff),
-      }];
+      return [row(winner.name, winner.team, alloc.diff)];
     }
+    case 'scramble': return [];
   }
 }
 
