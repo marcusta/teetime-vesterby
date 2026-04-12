@@ -1,4 +1,4 @@
-import { loadState, getState, setHole, setScrambleScores, saveState } from './state.ts';
+import { loadState, getState, setHole, setScrambleScores, setConfig, saveState } from './state.ts';
 import { renderLandingPage, renderMatchPage, setBasePath, computeTotals } from './view.ts';
 import { findMatchById, type HoleResult } from '../calc.ts';
 
@@ -130,6 +130,22 @@ const server = Bun.serve({
         return json({ holeResult, version: s.version, ...totals });
       }
       return redirect(`${basePath}/match/${encodeURIComponent(id)}`);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/config') {
+      let sundayHoles: 9 | 18 | undefined;
+      try {
+        const form = await req.formData();
+        const v = form.get('sundayHoles');
+        if (v === '9') sundayHoles = 9;
+        else if (v === '18') sundayHoles = 18;
+      } catch {
+        return text('invalid config', 400);
+      }
+      if (sundayHoles === undefined) return text('invalid sundayHoles', 400);
+      setConfig({ sundayHoles });
+      await saveState();
+      return redirect(`${basePath}/`);
     }
 
     if (req.method === 'GET' && pathname === '/api/state') {

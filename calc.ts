@@ -309,3 +309,29 @@ export function matchTeamPoints(m: Match, ms: MatchState): { blue: number; red: 
   out[bTeam] += ms.points.b;
   return out;
 }
+
+// ── Runtime config (UI-editable) ─────────────────────────────────────────
+
+// Bits of the schedule the user can flip from the UI without editing
+// data.json. Sunday weather isn't known in advance, so we expose a 9/18
+// toggle: 9-hole mode hides sun-back and bumps sun-front to 2pt/match.
+export interface RuntimeConfig {
+  sundayHoles: 9 | 18;
+}
+
+export const DEFAULT_CONFIG: RuntimeConfig = { sundayHoles: 18 };
+
+export function effectiveRounds(config: RuntimeConfig): Round[] {
+  if (config.sundayHoles === 18) return rounds;
+  return rounds
+    .filter(r => r.id !== 'sun-back')
+    .map(r =>
+      r.id === 'sun-front'
+        ? { ...r, pointsPerMatch: 2, name: 'Sunday — Singles (9 holes, 2pt each)' }
+        : r
+    );
+}
+
+export function getEffectiveRound(roundId: string, config: RuntimeConfig): Round | null {
+  return effectiveRounds(config).find(r => r.id === roundId) ?? null;
+}

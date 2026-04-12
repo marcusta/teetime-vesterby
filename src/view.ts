@@ -1,7 +1,6 @@
 import {
   course,
   holes,
-  rounds,
   startingScore,
   lookup,
   allocate,
@@ -12,6 +11,8 @@ import {
   matchRange,
   matchId,
   findMatchById,
+  effectiveRounds,
+  getEffectiveRound,
   type Match,
   type Round,
   type HoleResult,
@@ -104,7 +105,7 @@ function projectedMatchPoints(
 export function computeTotals(state: StoredState): ScoreboardTotals {
   const actual: Totals = { blue: startingScore.blue, red: startingScore.red };
   const projected: Totals = { blue: startingScore.blue, red: startingScore.red };
-  for (const round of rounds) {
+  for (const round of effectiveRounds(state.config)) {
     for (let i = 0; i < round.matches.length; i++) {
       const id = matchId(round.id, i);
       const holesArr = state.matches[id]?.holes ?? [];
@@ -477,18 +478,36 @@ function renderScrambleHoleEntry(
 
 // ── Pages ────────────────────────────────────────────────────────────────
 
+function renderConfigPanel(state: StoredState): string {
+  const sh = state.config.sundayHoles;
+  const cls18 = sh === 18 ? 'cfg-btn active' : 'cfg-btn';
+  const cls9 = sh === 9 ? 'cfg-btn active' : 'cfg-btn';
+  return `
+    <details class="config-panel">
+      <summary>Config</summary>
+      <form method="post" action="${href('/api/config')}" class="cfg-form">
+        <span class="cfg-label">Sunday holes</span>
+        <button type="submit" name="sundayHoles" value="18" class="${cls18}">18</button>
+        <button type="submit" name="sundayHoles" value="9" class="${cls9}">9</button>
+      </form>
+    </details>`;
+}
+
 export function renderLandingPage(state: StoredState): string {
+  const eff = effectiveRounds(state.config);
   const body = `
     <div class="page-head">${esc(course.name)} — CR ${course.cr}, Slope ${course.slope}, Par ${course.par}</div>
     ${renderScoreboard(state)}
-    <main>${rounds.map(r => renderRoundSection(r, state)).join('')}</main>`;
+    <main data-live="rounds">${eff.map(r => renderRoundSection(r, state)).join('')}</main>
+    ${renderConfigPanel(state)}`;
   return shell('Scoreboard', body, state.version);
 }
 
 export function renderMatchPage(state: StoredState, id: string): string | null {
   const found = findMatchById(id);
   if (!found) return null;
-  const { round, match: m, idx } = found;
+  const { match: m, idx } = found;
+  const round = getEffectiveRound(found.round.id, state.config) ?? found.round;
   const entry = state.matches[id];
   const ms = computeMatchState(entry?.holes ?? [], round.length, round.pointsPerMatch);
   const aTeam = matchSideTeam(m, 'a');
@@ -1132,5 +1151,69 @@ button.btn.save {
   .scr-field input { width: 42px; }
   .hole-badge { min-width: 38px; padding: 0 6px; }
   button.btn.save { min-width: 48px; }
+}
+
+/* ── Config panel (landing page) ── */
+.config-panel {
+  margin-top: 24px;
+  padding: 8px 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.config-panel summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 700;
+  padding: 4px 0;
+  list-style: none;
+}
+.config-panel summary::-webkit-details-marker { display: none; }
+.config-panel summary::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 6px;
+  transition: transform 0.12s ease;
+}
+.config-panel[open] summary::before { transform: rotate(90deg); }
+.cfg-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+  flex-wrap: wrap;
+}
+.cfg-label {
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 700;
+}
+button.cfg-btn {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--card);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button.cfg-btn:hover { border-color: var(--muted); }
+button.cfg-btn.active {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
 }
 `;

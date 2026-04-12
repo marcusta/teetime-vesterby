@@ -1,5 +1,12 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
-import { rounds, scrambleHoleResults, type HoleResult, type ScrambleScores } from '../calc.ts';
+import {
+  rounds,
+  scrambleHoleResults,
+  DEFAULT_CONFIG,
+  type HoleResult,
+  type RuntimeConfig,
+  type ScrambleScores,
+} from '../calc.ts';
 
 // Persistent state lives at data/state.json next to the project root.
 const STATE_DIR = 'data';
@@ -13,6 +20,7 @@ export interface MatchEntry {
 
 export interface StoredState {
   matches: Record<string, MatchEntry>;
+  config: RuntimeConfig;
   version: number;
 }
 
@@ -49,7 +57,10 @@ function hydrate(partial: Partial<StoredState> | null): StoredState {
       }
     }
   }
-  return { matches, version: partial?.version ?? 0 };
+  const config: RuntimeConfig = {
+    sundayHoles: partial?.config?.sundayHoles === 9 ? 9 : DEFAULT_CONFIG.sundayHoles,
+  };
+  return { matches, config, version: partial?.version ?? 0 };
 }
 
 let state: StoredState = hydrate(null);
@@ -98,6 +109,14 @@ export function setHole(
     throw new Error(`Hole index out of range: ${holeIdx}`);
   }
   entry.holes[holeIdx] = winner;
+  state.version += 1;
+  return state;
+}
+
+export function setConfig(patch: Partial<RuntimeConfig>): StoredState {
+  if (patch.sundayHoles === 9 || patch.sundayHoles === 18) {
+    state.config.sundayHoles = patch.sundayHoles;
+  }
   state.version += 1;
   return state;
 }
